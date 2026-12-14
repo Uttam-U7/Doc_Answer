@@ -20,7 +20,7 @@ interface ChatResponse {
   sources: Message["sources"];
 }
 
-const API_URL = process.env.API_URL;
+const API_BASE_PATH = "/api/backend";
 
 export default function Home() {
   const [messages, setMessages] = useState<Message[]>([]);
@@ -51,11 +51,6 @@ export default function Home() {
 
     if (!currentQuestion || loading) return;
 
-    if (!API_URL) {
-      alert("Backend API URL is not configured.");
-      return;
-    }
-
     const userMessage: Message = {
       role: "user",
       content: currentQuestion,
@@ -66,7 +61,7 @@ export default function Home() {
     setLoading(true);
 
     try {
-      const response = await fetch(`${API_URL}/chat/ask`, {
+      const response = await fetch(`${API_BASE_PATH}/chat/ask`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { UploadCloud, FileText } from "lucide-react";
 
-const API_URL = process.env.API_URL;
+const API_BASE_PATH = "/api/backend";
 const ADMIN_KEY_CHANGE_EVENT = "admin-api-key-change";
 
 function subscribeToAdminKey(onStoreChange: () => void) {
@@ -64,7 +64,7 @@ export default function AdminDashboard() {
 
   const apiRequest = useCallback(
     async (endpoint: string, options: RequestInit = {}) => {
-      const response = await fetch(`${API_URL}${endpoint}`, {
+      const response = await fetch(`${API_BASE_PATH}${endpoint}`, {
         ...options,
         headers: {
           ...options.headers,
@@ -137,7 +137,7 @@ export default function AdminDashboard() {
       setLoading(true);
 
       // Verify the API key by requesting the document list.
-      const response = await fetch(`${API_URL}/documents/`, {
+      const response = await fetch(`${API_BASE_PATH}/documents/`, {
         headers: {
           "X-Admin-Key": apiKey,
         },
