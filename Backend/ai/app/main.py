@@ -1,3 +1,5 @@
+import os
+
 from fastapi import FastAPI
 from app.routers import documents
 from app.routers import chat
@@ -7,16 +9,24 @@ from slowapi.errors import RateLimitExceeded
 from app.core.limiter import limiter
 from fastapi.middleware.cors import CORSMiddleware
 
+frontend_origins = [
+    origin.strip().rstrip("/")
+    for origin in os.getenv(
+        "FRONTEND_ORIGINS",
+        "http://localhost:3000",
+    ).split(",")
+    if origin.strip()
+]
+
 app = FastAPI(
     title="DocuMind API",
     description="Chat with your PDF documents",
     version="1.0.0"
 )
-from fastapi.middleware.cors import CORSMiddleware
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000"],
+    allow_origins=frontend_origins,
     allow_credentials=True,
     allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
     allow_headers=[

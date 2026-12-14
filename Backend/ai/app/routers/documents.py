@@ -1,4 +1,5 @@
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from uuid import uuid4
 
 from fastapi import APIRouter, UploadFile, File, HTTPException
@@ -23,11 +24,14 @@ router = APIRouter(
     dependencies=[Depends(require_admin)]
 )
 
-MAX_FILE_SIZE = 10 * 1024 * 1024  # 10 MB
+MAX_FILE_SIZE = 4 * 1024 * 1024
 
-BASE_DIR = Path(__file__).resolve().parents[2]
-UPLOAD_DIR = BASE_DIR / "uploads"
-UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+
+def _extract_pdf_content(file_content: bytes):
+    with TemporaryDirectory() as temp_dir:
+        file_path = Path(temp_dir) / "document.pdf"
+        file_path.write_bytes(file_content)
+        return extract_pdf_pages(str(file_path))
 
 @router.get("/")
 def get_all_documents(db: Session = Depends(get_db)):
@@ -66,35 +70,34 @@ async def upload_document(
         )
     file_id = uuid4().hex
     stored_path =f"{file_id}.pdf"
-    file_path = UPLOAD_DIR / stored_path
 
     total_size = 0
     first_chunk = True
+    file_content = bytearray()
 
     try :
-        with open(file_path,"wb") as destination:
-            while True:
-                chunk = await file.read(1024*1024)
-                if not chunk:
-                    break
+        while True:
+            chunk = await file.read(1024 * 1024)
+            if not chunk:
+                break
 
-                if first_chunk:
-                    if not chunk.startswith(b"%PDF-"):
-                        raise HTTPException(
-                            status_code=400,
-                            detail="Invalid PDF file"
-                        )
-
-                    first_chunk = False
-                total_size += len(chunk)
-                
-
-                if total_size>MAX_FILE_SIZE:
+            if first_chunk:
+                if not chunk.startswith(b"%PDF-"):
                     raise HTTPException(
                         status_code=400,
-                        detail="File size exceeds the maximum limit of 10 MB"
+                        detail="Invalid PDF file"
                     )
-                destination.write(chunk)
+
+                first_chunk = False
+            total_size += len(chunk)
+
+            if total_size > MAX_FILE_SIZE:
+                raise HTTPException(
+                    status_code=400,
+                    detail="File size exceeds the maximum limit of 4 MB"
+                )
+            file_content.extend(chunk)
+
         if total_size == 0:
             raise HTTPException(
                 status_code=400,
@@ -105,7 +108,8 @@ async def upload_document(
                     id=file_id,
                     filename=file.filename,
                     stored_filename=stored_path,
-                    file_path=str(file_path),
+                    file_path=stored_path,
+                    file_content=bytes(file_content),
                     file_size=total_size,
                     status="UPLOADED"
                 )
@@ -121,18 +125,16 @@ async def upload_document(
             "file_size": total_size,
             "status": "UPLOADED"
         }
-    except HTTPException as e:
+    except HTTPException:
         db.rollback()
-        if file_path.exists():
-            file_path.unlink(missing_ok=True)
         raise
-    except Exception:
+    except Exception as error:
         db.rollback()
-        file_path.unlink(missing_ok=True)
+        logger.exception("Document upload failed")
         raise HTTPException(
             status_code=500,
             detail="An error occurred while processing the file"
-        )
+        ) from error
 
     finally:
         await file.close()
@@ -159,20 +161,17 @@ def process_document(
             detail="Document not found"
         )
 
-    # 3. Check whether PDF exists
-    file_path = Path(document.file_path)
-
-    if not file_path.is_file():
+    file_content = document.file_content
+    if not file_content:
         raise HTTPException(
             status_code=404,
-            detail="PDF file not found"
-
+            detail="PDF content not found"
         )
     db.rollback()
 
     try:
         # 4. Extract PDF text
-        pages = extract_pdf_pages(str(file_path))
+        pages = _extract_pdf_content(file_content)
 
         # 5. Generate chunks
         chunks = chunk_pages(pages)
@@ -232,7 +231,10 @@ def process_document(
 
 
 @router.get("/{document_id}/extract")
-def extract_document(document_id: str):
+def extract_document(
+    document_id: str,
+    db: Session = Depends(get_db)
+):
 
     # 1. Validate document ID format
     if not re.fullmatch(r"[a-fA-F0-9]{32}", document_id):
@@ -241,10 +243,8 @@ def extract_document(document_id: str):
             detail="Invalid document ID"
         )
 
-    # 2. Locate the uploaded PDF
-    file_path = UPLOAD_DIR / f"{document_id}.pdf"
-
-    if not file_path.is_file():
+    document = db.get(Document, document_id)
+    if not document or not document.file_content:
         raise HTTPException(
             status_code=404,
             detail="Document not found"
@@ -252,7 +252,7 @@ def extract_document(document_id: str):
 
     # 3. Extract PDF content
     try:
-        pages = extract_pdf_pages(str(file_path))
+        pages = _extract_pdf_content(document.file_content)
 
         return {
             "document_id": document_id,
@@ -289,14 +289,9 @@ def delete_document(
             detail="Document not found"
         )
 
-    file_path = Path(document.file_path)
-
     try:
         db.delete(document)
         db.commit()
-
-        if file_path.is_file():
-            file_path.unlink(missing_ok=True)
 
         return {
             "message": "Document deleted successfully",

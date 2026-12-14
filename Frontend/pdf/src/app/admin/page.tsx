@@ -349,7 +349,7 @@ export default function AdminDashboard() {
                 </span>
 
                 <span className="mt-1 text-sm text-slate-400">
-                    Click to browse your files (Maximum 10 MB)
+                    Click to browse your files (Maximum 4 MB)
                 </span>
 
                 <input
