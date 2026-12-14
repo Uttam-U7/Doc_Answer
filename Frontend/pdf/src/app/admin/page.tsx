@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { UploadCloud, FileText } from "lucide-react";
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL;
+const API_URL = process.env.API_URL;
 const ADMIN_KEY_CHANGE_EVENT = "admin-api-key-change";
 
 function subscribeToAdminKey(onStoreChange: () => void) {
